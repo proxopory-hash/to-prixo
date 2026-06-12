@@ -1,0 +1,407 @@
+﻿using BepInEx;
+using BepInEx.Configuration;
+using HarmonyLib;
+using razx;
+using razx.Mods;
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+
+namespace CurserTemp
+{
+    [BepInPlugin("Net.CurserTemp.menuTemp", "CurserTemp", "1.0.0")]
+    public class Main : BaseUnityPlugin
+    {
+        bool isMenuCreated;
+        GameObject? MenuOBJ;
+        List<GameObject> btnObjs = new List<GameObject>();
+        public float pageSwitchCooldown = 0f;
+
+        public int CurrentCatagoryIndex = -1;
+        public int CurrentPageIndex = 0;
+
+        List<List<List<string>>> allCatagorys = new List<List<List<string>>>();
+        List<string> catagoryNames = new List<string> { "Movement", "Extras" };
+
+
+        public static Main instance;
+
+        public ConfigEntry<bool> SpeedBoostEnable;
+        public ConfigEntry<bool> JoystickFlyEnable;
+        public ConfigEntry<bool> GhostMonkeEnable;
+        public ConfigEntry<bool> PlatsEnable;
+        public ConfigEntry<bool> flyEnable;
+        public ConfigEntry<bool> InvisMonkEnable;
+        public ConfigEntry<bool> NoclipFlyEnable;
+        public ConfigEntry<bool> LongArmsEnable;
+
+        void Awake()
+        {
+            instance = this;
+
+            SpeedBoostEnable = Config.Bind("Settings", "SpeedBoost", false, "SpeedBoost");
+            JoystickFlyEnable = Config.Bind("Settings", "JoystickFly", false, "JoystickFly");
+            GhostMonkeEnable = Config.Bind("Settings", "GhostMonke", false, "GhostMonke");
+            PlatsEnable = Config.Bind("Settings", "Plats", false, "Platforms");
+            flyEnable = Config.Bind("Settings", "fly", false, "fly");
+            InvisMonkEnable = Config.Bind("Settings", "InvisMonk", false, "InvisMonk");
+            NoclipFlyEnable = Config.Bind("Settings", "NoclipFly", false, "NoclipFly");
+
+            List<List<string>> movementPages = new List<List<string>>()
+            {
+
+                new List<string> { "SpeedBoost", "JoystickFly", "Plats", "fly", "GhostMonke", "NoclipFly"},
+            };
+
+            List<List<String>> extraPages = new List<List<String>>
+            {
+                new List<string> {"Quit","Disconect"}
+            };
+
+            allCatagorys.Add(movementPages);
+            allCatagorys.Add(extraPages);
+
+
+            Harmony harmony = new Harmony("Net.CurserTemp.menu");
+            harmony.PatchAll();
+
+            Debug.Log("razx has loaded made by proxo");
+        }
+
+        void Start()
+        {
+            isMenuCreated = false;
+        }
+
+        void Update()
+        {
+            if (pageSwitchCooldown > 0f)
+            {
+                pageSwitchCooldown -= Time.deltaTime;
+            }
+
+            bool isHoldingButton = ControllerInputPoller.instance.leftControllerPrimaryButton;
+            if (isHoldingButton && !isMenuCreated)
+            {
+                CreateMenu();
+            }
+            else if (!isHoldingButton && isMenuCreated)
+            {
+                DestroyMenu();
+            }
+
+
+            if (SpeedBoostEnable.Value) Movement.SpeedBoost();
+            if (JoystickFlyEnable.Value) Movement.JoystickFly();
+            if (PlatsEnable.Value) Movement.Platforms();
+            if (flyEnable.Value) Movement.Fly();
+            if (GhostMonkeEnable.Value) Movement.GhostMonke();
+            if (InvisMonkEnable.Value) Movement.InvisMonke();
+            if (NoclipFlyEnable.Value) Movement.NoclipFly();
+            if (LongArmsEnable.Value) Movement.LongArms();
+        }
+
+        public void CreateMenu()
+        {
+            isMenuCreated = true;
+
+            var player = GorillaLocomotion.GTPlayer.Instance;
+
+            MenuOBJ = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            MenuOBJ.transform.parent = player.LeftHand.controllerTransform;
+            MenuOBJ.transform.localPosition = Vector3.zero;
+            MenuOBJ.transform.localRotation = Quaternion.identity;
+            MenuOBJ.transform.localScale = new Vector3(0.03f, 0.3f, 0.45f);
+
+            Destroy(MenuOBJ.GetComponent<Rigidbody>());
+            Destroy(MenuOBJ.GetComponent<Collider>());
+
+            var rend = MenuOBJ.GetComponent<Renderer>();
+            rend.material = new Material(Shader.Find("GorillaTag/UberShader"));
+            rend.material.color = new Color(21f / 255f, 30f / 255f, 63f / 255f);
+
+            if (CurrentCatagoryIndex == -1)
+            {
+                float zOffset = 0.15f;
+                foreach (string catagoryName in catagoryNames)
+                {
+                    AddButton(zOffset, 0f, 0.2f, catagoryName);
+                    zOffset -= 0.5f;
+                }
+                return;
+            }
+
+            List<string> CurrentButtons = allCatagorys[CurrentCatagoryIndex][CurrentPageIndex];
+
+            if (CurrentCatagoryIndex == -1)
+            {
+                float zOffset = 0.15f;
+                foreach (string catagoryName in catagoryNames)
+                {
+                    AddButton(zOffset, 0f, 0.2f, catagoryName);
+                    zOffset -= 0.5f;
+                }
+                return;
+            }
+
+            List<string> current = allCatagorys[CurrentCatagoryIndex][CurrentPageIndex];
+
+            float zOffset2 = 0.15f;
+
+            foreach (string btnName in CurrentButtons)
+            {
+                AddButton(zOffset2, 0f, 0.2f, btnName);
+                zOffset2 -= 0.05f;
+            }
+
+            AddButton(-0.1f, 0135f, 0.1f, "Back");
+            AddButton(-0.15f, 0.06f, 0.1f, "<");
+            AddButton(-0.15f, -0.06f, 0.1f, ">");
+        }
+
+         public void DestroyMenu()
+        {
+            isMenuCreated = false;
+            if (MenuOBJ != null)
+            {
+                GameObject.Destroy(MenuOBJ);
+            }
+            DestroyAllButton();
+            Main.instance.Config.Save();
+        }
+
+        void AddButton(float zOffset, float yoffset, float sOffset, string BtnName)
+        {
+            GameObject btnObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
+
+            var player = GorillaLocomotion.GTPlayer.Instance;
+
+            var follow = btnObj.AddComponent<FollowMenu>();
+            follow.target = player.LeftHand.controllerTransform;
+            follow.position = new Vector3(0.051f, yoffset, zOffset);
+            follow.rotation = Quaternion.identity;
+
+            btnObj.transform.localScale = new Vector3(0.03f, sOffset, 0.04f);
+
+            var rend = btnObj.GetComponent<Renderer>();
+            rend.material.shader = Shader.Find("GorillaTag/UberShader");
+            rend.material.color = Color.red;
+
+            btnObj.GetComponent<Collider>().isTrigger = true;
+            btnObj.layer = 18;
+
+            var trigger = btnObj.AddComponent<ButtonTrigger>();
+            trigger.BtnId = BtnName;
+
+            var textObject = new GameObject("ButtonLabel");
+            textObject.transform.SetParent(btnObj.transform);
+            textObject.transform.localPosition = new Vector3(0.55f, 0f, 0f);
+            textObject.transform.localRotation = Quaternion.Euler(0f, -90f, -90f);
+
+            var text = textObject.AddComponent<TextMeshPro>();
+            text.text = BtnName;
+            text.fontSize = 30;
+            text.alignment = TextAlignmentOptions.Center;
+            text.color = Color.white;
+            text.enableAutoSizing = true;
+            text.rectTransform.sizeDelta = new Vector2(50f, 40f);
+            text.transform.localScale = new Vector3(0.01f, 0.1f, 0.3f);
+
+            btnObjs.Add(btnObj);
+        }
+
+        void DestroyAllButton()
+        {
+            foreach (GameObject btnOBJ in btnObjs)
+            {
+                Destroy(btnOBJ);
+            }
+            {
+
+            }
+        }
+        public void NextPage()
+        {
+            List<List<String>> CurrentCatagory = allCatagorys[CurrentCatagoryIndex];
+            CurrentPageIndex = (CurrentCatagory.Count + 1) % CurrentCatagory.Count;
+            DestroyMenu();
+            CreateMenu();
+        }
+        public void previousPage()
+        {
+            List<List<String>> CurrentCatagory = allCatagorys[CurrentCatagoryIndex];
+            CurrentPageIndex = (CurrentCatagory.Count - 1 + CurrentCatagory.Count) % CurrentCatagory.Count;
+            DestroyMenu();
+            CreateMenu();
+        }
+    }
+}
+    public class FollowMenu : MonoBehaviour
+        {
+            public Transform target;
+            public Vector3 position;
+            public Quaternion rotation;
+
+            void LateUpdate()
+            {
+                transform.position = target.TransformPoint(position);
+                transform.rotation = target.rotation * rotation;
+            }
+        }
+    
+
+
+    public class ButtonTrigger : GorillaPressableButton
+    {
+        public string BtnId;
+        bool IsToggled;
+        bool istoggleable;
+
+        void Start()
+        {
+            switch(BtnId)
+            {
+            case "SpeedBoost":
+                IsToggled = true;
+                istoggleable = Main.instance.SpeedBoostEnable.Value;
+                break;
+            case "JoystickFly":
+                IsToggled = true;
+                istoggleable = Main.instance.JoystickFlyEnable.Value;
+                break;
+            case "Plats":
+                IsToggled = true;
+                istoggleable = Main.instance.PlatsEnable.Value;
+                break;
+            case "fly":
+                IsToggled = true;
+                istoggleable = Main.instance.flyEnable.Value;
+                break;
+            case "GhostMonke":
+                IsToggled = true;
+                istoggleable = Main.instance.GhostMonkeEnable.Value;
+                break;
+            case "InvisMonk":
+                IsToggled = true;
+                istoggleable = Main.instance.InvisMonkEnable.Value;
+                break;
+            case "NoclipFly":
+                IsToggled = true;
+                istoggleable = Main.instance.NoclipFlyEnable.Value;
+                break;
+            case "LongArms":
+                IsToggled = true;
+                istoggleable = Main.instance.LongArmsEnable.Value;
+                break;
+
+            case ">":
+                IsToggled = false;
+                break;
+            case "<":
+                IsToggled = false;
+                break;
+            case "Back":
+                IsToggled = false;
+                break;
+            case "Movement":
+                IsToggled = false;
+                break;
+            case "Extras":
+                IsToggled = false;
+                break;
+        }
+
+            if (istoggleable)
+            {
+                GetComponent<Renderer>().material.color = IsToggled ? Color.green : Color.red;
+            }
+            else
+            {
+            GetComponent<Renderer>().material.color = Color.gray2;
+            }
+        }
+        public override void ButtonActivationWithHand(bool isLeftHand)
+        {
+            base.ButtonActivationWithHand(isLeftHand);
+
+            if (!isLeftHand)
+            {
+                if (istoggleable)
+                {
+                    IsToggled = !IsToggled;
+                    GetComponent<Renderer>().material.color = IsToggled ? Color.green : Color.red;
+                }
+                switch(BtnId)
+                {
+                    case "SpeedBoost":
+                        Debug.Log("SpeedBoost Activated");
+                        Main.instance.SpeedBoostEnable.Value = IsToggled;
+                        break;
+                    case "JoystickFly":
+                        Main.instance.JoystickFlyEnable.Value = IsToggled;
+                        Debug.Log("JoystickFly Activated");
+                        break;
+                    case "Plats":
+                        Main.instance.PlatsEnable.Value = IsToggled;
+                        Debug.Log("Platforms Activated");
+                        break;
+                    case "fly":
+                        Main.instance.flyEnable.Value = IsToggled;
+                        Debug.Log("Platforms Activated");
+                        break;
+                    case "GhostMonke":
+                        Main.instance.GhostMonkeEnable.Value = IsToggled;
+                        Debug.Log("GhostMonke Activated");
+                        break;
+                    case "InvisMonk":
+                        Main.instance.GhostMonkeEnable.Value = IsToggled;
+                        Debug.Log("InvisMonk Activated");
+                        break;
+                    case "NoclipFly":
+                        Main.instance.NoclipFlyEnable.Value = IsToggled;
+                        Debug.Log("NoclipFly Activated");
+                        break;
+                    case "LongArms":
+                        Main.instance.LongArmsEnable.Value = IsToggled;
+                        Debug.Log("LongArms Activated");
+                        break;
+                case ">":
+                    if (Main.instance.pageSwitchCooldown <= 0f)
+                    {
+                        Main.instance.NextPage();
+                        Main.instance.pageSwitchCooldown = 0.3f;
+                    }
+                    break;
+                case "<":
+                    if (Main.instance.pageSwitchCooldown <= 0f)
+                    {
+                        Main.instance.previousPage();
+                        Main.instance.pageSwitchCooldown = 0.3f;
+                    }
+                    break;
+                case "Movement":
+                    Main.instance.CurrentCatagoryIndex = 0;
+                    Main.instance.CurrentPageIndex = 0;
+                    Main.instance.DestroyMenu();
+                    Main.instance.CreateMenu();
+                    break;
+                case "Extras":
+                    Main.instance.CurrentCatagoryIndex = 1;
+                    Main.instance.CurrentPageIndex = 0;
+                    Main.instance.DestroyMenu();
+                    Main.instance.CreateMenu();
+                    break;
+                case "Back":
+                    Main.instance.CurrentCatagoryIndex = -1;
+                    Main.instance.CurrentPageIndex = 0;
+                    Main.instance.DestroyMenu();
+                    Main.instance.CreateMenu();
+                    break;
+
+            }
+
+                Main.instance.Config.Save();
+            }
+        }
+    }
